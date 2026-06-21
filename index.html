@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loupe — App Data Privacy Visualizer</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0a0f;--surface:#12121a;--surface2:#1a1a26;
+  --text:#e8e8f0;--text-dim:#8888a0;--text-muted:#555568;
+  --accent:#6ee7b7;--accent-dim:rgba(110,231,183,.15);
+  --warn:#fbbf24;--danger:#f87171;
+  --radius:12px;--radius-sm:8px;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}
+
+/* Layout */
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100dvh;padding:16px;gap:8px}
+header{text-align:center;padding:4px 0 8px}
+header h1{font-size:clamp(18px,4vw,28px);font-weight:700;letter-spacing:-.02em;
+  background:linear-gradient(135deg,#6ee7b7,#3b82f6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+header p{font-size:13px;color:var(--text-muted);margin-top:2px}
+
+main{display:grid;grid-template-columns:280px 1fr;gap:16px;min-height:0}
+
+/* Left Panel */
+.left-panel{display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden;padding-right:4px}
+.panel{background:var(--surface);border:1px solid #ffffff08;border-radius:var(--radius);padding:16px}
+.panel-title{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim);margin-bottom:12px;display:flex;align-items:center;gap:6px}
+.panel-title::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--accent)}
+
+/* App Selector */
+.app-list{display:flex;flex-direction:column;gap:6px}
+.app-btn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid transparent;background:transparent;color:var(--text);cursor:pointer;transition:all .2s;font-size:14px;text-align:left;width:100%}
+.app-btn:hover{background:var(--surface2);border-color:#ffffff10}
+.app-btn.active{background:var(--accent-dim);border-color:var(--accent);color:var(--accent)}
+.app-btn .icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+
+/* Privacy Score */
+.score-ring{width:120px;height:120px;margin:0 auto 12px;position:relative}
+.score-ring svg{transform:rotate(-90deg)}
+.score-ring circle{fill:none;stroke-width:8;stroke-linecap:round}
+.score-ring .bg{stroke:#ffffff08}
+.score-ring .fg{transition:stroke-dashoffset .6s cubic-bezier(.4,0,.2,1),stroke .3s}
+.score-val{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.score-val .num{font-size:32px;font-weight:800;line-height:1}
+.score-val .label{font-size:10px;color:var(--text-dim);margin-top:4px}
+
+/* Data Type Toggles */
+.dtype-list{display:flex;flex-direction:column;gap:6px}
+.dtype-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface2);transition:all .2s}
+.dtype-item.active{background:rgba(110,231,183,.08)}
+.dtype-item .dtype-icon{font-size:16px;flex-shrink:0;width:24px;text-align:center}
+.dtype-item .dtype-info{flex:1;min-width:0}
+.dtype-item .dtype-name{font-size:13px;font-weight:500}
+.dtype-item .dtype-desc{font-size:11px;color:var(--text-muted);margin-top:1px}
+.dtype-item .dtype-toggle{width:36px;height:20px;border-radius:10px;background:#ffffff15;position:relative;cursor:pointer;transition:background .2s;flex-shrink:0;border:none;color:transparent;font-size:10px;font-weight:700}
+.dtype-item .dtype-toggle.on{background:var(--accent)}
+.dtype-item .dtype-toggle::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:white;transition:transform .2s}
+.dtype-item .dtype-toggle.on::after{transform:translateX(16px)}
+
+/* Canvas Area */
+.canvas-wrap{position:relative;border-radius:var(--radius);overflow:hidden;background:var(--surface);border:1px solid #ffffff08;display:flex;align-items:center;justify-content:center;min-height:0}
+canvas{width:100%;height:100%;display:block}
+
+/* Detail Tooltip */
+.tooltip{position:absolute;background:var(--surface2);border:1px solid #ffffff15;border-radius:var(--radius-sm);padding:12px;pointer-events:none;opacity:0;transition:opacity .15s;z-index:10;min-width:160px;backdrop-filter:blur(12px)}
+.tooltip.show{opacity:1}
+.tooltip .tt-header{font-size:13px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.tooltip .tt-bar{height:4px;border-radius:2px;background:#ffffff15;margin-top:8px;overflow:hidden}
+.tooltip .tt-bar-fill{height:100%;border-radius:2px;transition:width .3s}
+.tooltip .tt-label{font-size:11px;color:var(--text-dim);margin-top:4px}
+
+/* Bottom Bar */
+footer{display:flex;align-items:center;justify-content:space-between;padding:8px 0;font-size:12px;color:var(--text-muted)}
+footer a{color:var(--accent);text-decoration:none}
+
+/* Scan line animation */
+@keyframes scanline{0%{top:0}100%{top:100%}}
+.scan-overlay{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.3;pointer-events:none;animation:scanline 3s linear infinite}
+
+/* CRT scanlines */
+.crt::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,#00000010 2px,#00000010 4px);pointer-events:none;z-index:5}
+
+/* Mobile */
+@media(max-width:700px){
+  main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .left-panel{flex-direction:row;flex-wrap:wrap;gap:8px}
+  .left-panel .panel{flex:1;min-width:200px}
+  .canvas-wrap{min-height:280px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>🔍 Loupe — App Data Privacy Visualizer</h1>
+    <p>Interactive visualization inspired by <a href="https://github.com/mysk-research/loupe" style="color:var(--accent);text-decoration:none">mysk-research/loupe</a> — see what native apps can see on your iPhone</p>
+  </header>
+  <main>
+    <div class="left-panel">
+      <div class="panel">
+        <div class="panel-title">Select App</div>
+        <div class="app-list" id="appList"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Privacy Score</div>
+        <div class="score-ring">
+          <svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" cx="60" cy="60" r="52" id="scoreCircle"/></svg>
+          <div class="score-val"><span class="num" id="scoreNum">—</span><span class="label">/ 100</span></div>
+        </div>
+        <div style="text-align:center;font-size:12px;color:var(--text-dim)" id="scoreLabel">Hover an app</div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Data Permissions</div>
+        <div class="dtype-list" id="dtypeList"></div>
+      </div>
+    </div>
+    <div class="canvas-wrap crt" id="canvasWrap">
+      <canvas id="mainCanvas"></canvas>
+      <div class="scan-overlay"></div>
+      <div class="tooltip" id="tooltip"></div>
+    </div>
+  </main>
+  <footer>
+    <span>Based on: <a href="https://github.com/mysk-research/loupe" target="_blank">Loupe</a> — iOS privacy awareness tool</span>
+    <span id="infoText">Move cursor over data nodes to inspect</span>
+  </footer>
+</div>
+
+<script>
+// ===== DATA =====
+const DATA_TYPES = [
+  {id:'camera',name:'Camera',icon:'📷',desc:'Photo & video capture',color:'#6ee7b7'},
+  {id:'microphone',name:'Microphone',icon:'🎤',desc:'Audio input',color:'#a78bfa'},
+  {id:'location',name:'Location',icon:'📍',desc:'GPS & Wi-Fi location',color:'#fbbf24'},
+  {id:'contacts',name:'Contacts',icon:'👥',desc:'Address book access',color:'#38bdf8'},
+  {id:'photos',name:'Photos',icon:'🖼️',desc:'Photo & video library',color:'#fb923c'},
+  {id:'calendar',name:'Calendar',icon:'📅',desc:'Event read/write',color:'#f472b6'},
+  {id:'bluetooth',name:'Bluetooth',icon:'📡',desc:'BLE device pairing',color:'#34d399'},
+  {id:'notifications',name:'Notifications',icon:'🔔',desc:'Push notification badges',color:'#f87171'},
+  {id:'speech',name:'Speech',icon:'🗣️',desc:'Voice recognition',color:'#c084fc'},
+  {id:'health',name:'Health',icon:'❤️',desc:'HealthKit data',color:'#ef4444'},
+  {id:'motion',name:'Motion',icon:'📐',desc:'Accelerometer & gyroscope',color:'#f59e0b'},
+  {id:'nfc',name:'NFC',icon:'📋',desc:'Near-field communication',color:'#8b5cf6'},
+];
+
+const APPS = [
+  {
+    name:'Social Media App',emoji:'📱',
+    permissions:{camera:true,microphone:true,location:true,contacts:true,photos:true,calendar:true,bluetooth:false,notifications:true,Speech:false,health:false,motion:true,nfc:false},
+    risk:72,
+  },
+  {
+    name:'Weather App',emoji:'🌤️',
+    permissions:{camera:false,microphone:false,location:true,contacts:false,photos:false,calendar:false,bluetooth:false,notifications:true,speech:false,health:false,motion:false,nfc:false},
+    risk:18,
+  },
+  {
+    name:'Fitness Tracker',emoji:'🏃',
+    permissions:{camera:false,microphone:false,location:true,contacts:false,photos:false,calendar:false,bluetooth:true,notifications:true,speech:false,health:true,motion:true,nfc:false},
+    risk:45,
+  },
+  {
+    name:'Navigation App',emoji:'🧭',
+    permissions:{camera:false,microphone:true,location:true,contacts:false,photos:false,calendar:false,bluetooth:false,notifications:true,speech:true,health:false,motion:true,nfc:false},
+    risk:32,
+  },
+  {
+    name:'Banking App',emoji:'🏦',
+    permissions:{camera:true,microphone:false,location:false,contacts:false,photos:false,calendar:false,bluetooth:false,notifications:true,speech:true,health:false,motion:true,nfc:true},
+    risk:28,
+  },
+  {
+    name:'Music Player',emoji:'🎵',
+    permissions:{camera:false,microphone:true,location:false,contacts:false,photos:false,calendar:false,bluetooth:true,notifications:false,speech:false,health:false,motion:false,nfc:false},
+    risk:20,
+  },
+  {
+    name:'Photo Editor',emoji:'🎨',
+    permissions:{camera:true,microphone:false,location:true,contacts:false,photos:true,calendar:false,bluetooth:false,notifications:true,speech:false,health:false,motion:false,nfc:false},
+    risk:38,
+  },
+  {
+    name:'AI Assistant',emoji:'🤖',
+    permissions:{camera:true,microphone:true,location:true,contacts:true,photos:true,calendar:true,bluetooth:true,notifications:true,speech:true,health:true,motion:true,nfc:true},
+    risk:88,
+  },
+];
+
+// ===== STATE =====
+let currentApp = 0;
+let hoveredNode = null;
+let time = 0;
+let touchActive = false;
+
+// ===== SETUP APP LIST =====
+const appListEl = document.getElementById('appList');
+APPS.forEach((app, i) => {
+  const btn = document.createElement('button');
+  btn.className = 'app-btn' + (i === 0 ? ' active' : '');
+  btn.innerHTML = `<span class="icon">${app.emoji}</span><span>${app.name}</span>`;
+  btn.addEventListener('click', () => selectApp(i));
+  appListEl.appendChild(btn);
+});
+
+function selectApp(idx) {
+  currentApp = idx;
+  document.querySelectorAll('.app-btn').forEach((b, i) => b.classList.toggle('active', i === idx));
+  updateScore();
+  updateDtypeList();
+}
+
+// ===== PRNG for deterministic simulation =====
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  }
+}
+const rng = mulberry32(42);
+
+// ===== PARTICLES =====
+class Particle {
+  constructor() { this.reset(); }
+  reset() {
+    this.angle = rng() * Math.PI * 2;
+    this.radius = 0.2 + rng() * 0.8;
+    this.speed = 0.002 + rng() * 0.005;
+    this.size = 1 + rng() * 2;
+    this.alpha = 0.2 + rng() * 0.4;
+    this.active = true;
+  }
+}
+
+const particles = Array.from({length: 80}, () => new Particle());
+
+// ===== CANVAS SETUP =====
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+let W, H, cx, cy;
+
+function resizeCanvas() {
+  const wrap = document.getElementById('canvasWrap');
+  W = canvas.width = wrap.clientWidth * devicePixelRatio;
+  H = canvas.height = wrap.clientHeight * devicePixelRatio;
+  canvas.style.width = wrap.clientWidth + 'px';
+  canvas.style.height = wrap.clientHeight + 'px';
+  cx = W / 2;
+  cy = H / 2;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// ===== NODE POSITIONS =====
+function getNodePositions() {
+  const activeCount = Object.values(APPS[currentApp].permissions).filter(Boolean).length;
+  const nodes = [];
+  // Central app node
+  nodes.push({x: cx, y: cy, r: 0, data: null, isCenter: true});
+
+  // Orbital data nodes - only show enabled ones
+  const enabledTypes = DATA_TYPES.filter(t => APPS[currentApp].permissions[t.id]);
+  const count = enabledTypes.length;
+  const baseRadius = Math.min(W, H) * 0.3;
+
+  enabledTypes.forEach((type, i) => {
+    const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+    const r = baseRadius + (rng() - 0.5) * 20;
+    nodes.push({
+      x: cx + Math.cos(angle) * r,
+      y: cy + Math.sin(angle) * r,
+      r: Math.min(W, H) * 0.035,
+      data: type,
+      index: i,
+      angle: angle,
+      baseR: r,
+    });
+  });
+
+  return {nodes, activeCount, enabledTypes, baseRadius};
+}
+
+// ===== DRAWING =====
+function draw() {
+  time += 0.016;
+  ctx.clearRect(0, 0, W, H);
+
+  // Background subtle grid
+  ctx.strokeStyle = '#ffffff06';
+  ctx.lineWidth = 1;
+  const gridSize = Math.min(W, H) * 0.04;
+  for (let x = cx % gridSize; x < W; x += gridSize) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = cy % gridSize; y < H; y += gridSize) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  const {nodes, activeCount, enabledTypes, baseRadius} = getNodePositions();
+  const app = APPS[currentApp];
+  const appR = Math.min(W, H) * 0.04;
+
+  // Draw orbital ring
+  ctx.strokeStyle = '#ffffff08';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 8]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Draw particles on connections
+  particles.forEach(p => {
+    p.angle += p.speed;
+    if (p.angle > Math.PI * 2) p.angle -= Math.PI * 2;
+    const targetIdx = Math.floor(p.angle / (Math.PI * 2) * enabledTypes.length);
+    const srcIdx = (targetIdx + 1) % enabledTypes.length;
+    const src = nodes[srcIdx + 1];
+    const dst = nodes[targetIdx + 1];
+    if (!src || !dst) return;
+    const t = (p.angle - srcIdx * (Math.PI * 2 / enabledTypes.length)) / (Math.PI * 2 / enabledTypes.length);
+    const px = src.x + (dst.x - src.x) * t;
+    const py = src.y + (dst.y - src.y) * t;
+    ctx.globalAlpha = p.alpha * (0.5 + 0.5 * Math.sin(time * 3 + p.angle));
+    ctx.fillStyle = '#6ee7b7';
+    ctx.beginPath();
+    ctx.arc(px, py, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // Draw connections (center to nodes)
+  nodes.forEach((node, i) => {
+    if (node.isCenter) return;
+    const alpha = node === hoveredNode ? 0.6 : 0.12;
+    const color = node.data ? node.data.color : '#6ee7b7';
+
+    // Glow
+    ctx.strokeStyle = color + (hoveredNode === node ? '40' : '15');
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(node.x, node.y);
+    ctx.stroke();
+
+    // Animated pulse on connection
+    if (hoveredNode === node) {
+      const pulsePos = (Math.sin(time * 4) + 1) / 2;
+      const px = cx + (node.x - cx) * pulsePos;
+      const py = cy + (node.y - cy) * pulsePos;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  });
+
+  // Draw data type nodes
+  nodes.forEach((node, i) => {
+    if (!node.data) return;
+    const isHovered = node === hoveredNode;
+    const r = isHovered ? node.r * 1.2 : node.r;
+
+    // Outer glow
+    if (isHovered) {
+      const grad = ctx.createRadialGradient(node.x, node.y, r, node.x, node.y, r * 2.5);
+      grad.addColorStop(0, node.data.color + '30');
+      grad.addColorStop(1, node.data.color + '00');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Node circle
+    ctx.fillStyle = node.data.color + (isHovered ? 'cc' : '60');
+    ctx.strokeStyle = node.data.color + (isHovered ? 'ff' : '30');
+    ctx.lineWidth = isHovered ? 2 : 1;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Icon
+    ctx.font = `${isHovered ? r * 1.1 : r * 0.8}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(node.data.icon, node.x, node.y);
+
+    // Label
+    if (isHovered || window.innerWidth > 700) {
+      ctx.font = `600 ${Math.min(13, W * 0.015)}px -apple-system, sans-serif`;
+      ctx.fillStyle = isHovered ? '#fff' : '#8888a0';
+      ctx.fillText(node.data.name, node.x, node.y + r + (isHovered ? 22 : 18));
+    }
+  });
+
+  // Central app node
+  const pulseR = appR + Math.sin(time * 2) * 3;
+  const grad = ctx.createRadialGradient(cx, cy, pulseR * 0.3, cx, cy, pulseR * 1.5);
+  grad.addColorStop(0, '#6ee7b740');
+  grad.addColorStop(1, '#6ee7b700');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, pulseR * 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#12121a';
+  ctx.strokeStyle = '#6ee7b7';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, pulseR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // App emoji in center
+  ctx.font = `${pulseR * 0.9}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(app.emoji, cx, cy);
+
+  // App name below
+  ctx.font = `600 ${Math.min(14, W * 0.016)}px -apple-system, sans-serif`;
+  ctx.fillStyle = '#e8e8f0';
+  ctx.fillText(app.name, cx, cy + pulseR + 24);
+
+  // Active sensors counter
+  ctx.font = `400 ${Math.min(11, W * 0.013)}px -apple-system, sans-serif`;
+  ctx.fillStyle = '#8888a0';
+  ctx.fillText(`${activeCount} of ${DATA_TYPES.length} sensors active`, cx, cy + pulseR + 42);
+
+  // Radar sweep effect
+  const sweepAngle = time * 0.5;
+  ctx.save();
+  ctx.globalAlpha = 0.04;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, baseRadius, sweepAngle, sweepAngle + 0.3);
+  ctx.closePath();
+  ctx.fillStyle = '#6ee7b7';
+  ctx.fill();
+  ctx.restore();
+
+  // Per-pixel brightness bars around the edges (like Loupe's sensor bars)
+  const barW = W * 0.008;
+  const barMaxH = H * 0.12;
+  const barCount = enabledTypes.length;
+  const barStartX = W * 0.02;
+  enabledTypes.forEach((type, i) => {
+    const bx = barStartX + i * (barW + 2);
+    const bh = (Math.sin(time * 2 + i * 0.8) * 0.3 + 0.5) * barMaxH;
+    const by = H - bh - 10;
+    ctx.fillStyle = type.color + '80';
+    ctx.fillRect(bx, by, barW, bh);
+  });
+
+  requestAnimationFrame(draw);
+}
+
+// ===== MOUSE / TOUCH INTERACTION =====
+function getNodeAt(mx, my) {
+  const {nodes} = getNodePositions();
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    if (n.isCenter) continue;
+    const dx = mx * devicePixelRatio - n.x;
+    const dy = my * devicePixelRatio - n.y;
+    if (dx * dx + dy * dy < (n.r * 1.5) ** 2) return n;
+  }
+  return null;
+}
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const node = getNodeAt(mx, my);
+
+  if (node !== hoveredNode) {
+    hoveredNode = node;
+    canvas.style.cursor = node ? 'pointer' : 'default';
+    updateTooltip(node, mx, my);
+    updateInfoText(node);
+  } else if (node) {
+    updateTooltipPos(mx, my);
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  hoveredNode = null;
+  hideTooltip();
+  updateInfoText(null);
+});
+
+// Touch support
+canvas.addEventListener('touchstart', e => {
+  touchActive = true;
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  const mx = t.clientX - rect.left;
+  const my = t.clientY - rect.top;
+  const node = getNodeAt(mx, my);
+  if (node) {
+    hoveredNode = node;
+    updateTooltip(node, mx, my);
+    updateInfoText(node);
+  }
+  e.preventDefault();
+}, {passive: false});
+
+canvas.addEventListener('touchmove', e => {
+  if (!touchActive) return;
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  const mx = t.clientX - rect.left;
+  const my = t.clientY - rect.top;
+  const node = getNodeAt(mx, my);
+  hoveredNode = node;
+  updateTooltip(node, mx, my);
+  e.preventDefault();
+}, {passive: false});
+
+canvas.addEventListener('touchend', () => {
+  touchActive = false;
+  hoveredNode = null;
+  hideTooltip();
+  updateInfoText(null);
+});
+
+// ===== TOOLTIP =====
+const tooltipEl = document.getElementById('tooltip');
+function updateTooltip(node, mx, my) {
+  if (!node || !node.data) { hideTooltip(); return; }
+  const dt = node.data;
+  tooltipEl.innerHTML = `
+    <div class="tt-header">${dt.icon} ${dt.name}</div>
+    <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px">${dt.desc}</div>
+    <div class="tt-bar"><div class="tt-bar-fill" style="width:${appRiskPercent() + rng() * 20}%;background:${dt.color}"></div></div>
+    <div class="tt-label">Data access probability: ${Math.round(appRiskPercent() + rng() * 20)}%</div>
+  `;
+  tooltipEl.classList.add('show');
+  updateTooltipPos(mx, my);
+}
+function updateTooltipPos(mx, my) {
+  const wrap = document.getElementById('canvasWrap').getBoundingClientRect();
+  let tx = mx + 16;
+  let ty = my - 10;
+  if (tx + 180 > wrap.width) tx = mx - 180;
+  if (ty + 80 > wrap.height) ty = my - 80;
+  tooltipEl.style.left = tx + 'px';
+  tooltipEl.style.top = ty + 'px';
+}
+function hideTooltip() {
+  tooltipEl.classList.remove('show');
+}
+
+// ===== INFO TEXT =====
+function updateInfoText(node) {
+  document.getElementById('infoText').textContent = node
+    ? `${node.data.icon} ${node.data.name} — inspecting data flow`
+    : 'Move cursor over data nodes to inspect';
+}
+
+// ===== SCORE =====
+function appRiskPercent() {
+  const perms = APPS[currentApp].permissions;
+  const enabled = Object.values(perms).filter(Boolean).length;
+  return (enabled / DATA_TYPES.length) * 100;
+}
+
+function updateScore() {
+  const risk = APPS[currentApp].risk;
+  const score = Math.round(100 - risk);
+  document.getElementById('scoreNum').textContent = score;
+  document.getElementById('scoreNum').style.color = score > 70 ? '#6ee7b7' : score > 40 ? '#fbbf24' : '#f87171';
+  document.getElementById('scoreLabel').textContent = score > 70 ? 'Low risk — privacy-friendly' : score > 40 ? 'Medium risk — moderate access' : 'High risk — accesses lots of data';
+
+  const circumference = 2 * Math.PI * 52;
+  const circle = document.getElementById('scoreCircle');
+  const offset = circumference * (1 - score / 100);
+  circle.style.strokeDasharray = circumference;
+  circle.style.strokeDashoffset = offset;
+  circle.style.stroke = score > 70 ? '#6ee7b7' : score > 40 ? '#fbbf24' : '#f87171';
+}
+
+function updateDtypeList() {
+  const app = APPS[currentApp];
+  const list = document.getElementById('dtypeList');
+  list.innerHTML = '';
+  DATA_TYPES.forEach(dt => {
+    const enabled = app.permissions[dt.id];
+    const item = document.createElement('div');
+    item.className = 'dtype-item' + (enabled ? ' active' : '');
+    item.innerHTML = `
+      <span class="dtype-icon">${dt.icon}</span>
+      <div class="dtype-info">
+        <div class="dtype-name">${dt.name}</div>
+        <div class="dtype-desc">${dt.desc}</div>
+      </div>
+      <button class="dtype-toggle ${enabled ? 'on' : ''}" data-type="${dt.id}" style="background:${enabled ? dt.color + '80' : ''}">ON</button>
+    `;
+    const toggle = item.querySelector('.dtype-toggle');
+    toggle.addEventListener('click', () => {
+      app.permissions[dt.id] = !enabled;
+      toggle.classList.toggle('on', !enabled);
+      toggle.style.background = !enabled ? dt.color + '80' : '';
+      updateDtypeList();
+    });
+    list.appendChild(item);
+  });
+}
+
+// ===== INIT =====
+updateScore();
+updateDtypeList();
+draw();
+</script>
+</body>
+</html>
